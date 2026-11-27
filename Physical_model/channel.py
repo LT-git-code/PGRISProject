@@ -14,6 +14,7 @@ from typing import TypedDict
 import numpy as np
 
 from Physical_model import config
+from Physical_model.motion_planner.obstacles import segment_hits_obstacle
 
 
 class CascadedChannel(TypedDict):
@@ -100,6 +101,24 @@ def los_steering_vector(
     return path_loss_fs(distances, lambda_)
 
 
+def link_attenuation(
+    p0: np.ndarray | tuple[float, ...],
+    p1: np.ndarray | tuple[float, ...],
+    obstacles,
+    *,
+    alpha: float | None = None,
+) -> float:
+    """Return NLoS amplitude attenuation for a 2D link.
+
+    Chinese: 线段与任一障碍盒相交 → 返回 α（默认 config.NLOS_ATTENUATION）；
+    否则返回 1.0。只影响幅度，不改变相位。
+    """
+    if alpha is None:
+        alpha = float(config.NLOS_ATTENUATION)
+    a = np.asarray(p0, dtype=float).reshape(-1)[:2]
+    b = np.asarray(p1, dtype=float).reshape(-1)[:2]
+    return float(alpha) if segment_hits_obstacle(a, b, obstacles) else 1.0
+
 
 def direct_ap_robot_channel(
     ap_pos: np.ndarray,
@@ -107,6 +126,8 @@ def direct_ap_robot_channel(
     lambda_: float,
     *,
     block_direct_link: bool | None = None,
+    obstacles=None,
+    nlos_attenuation: float | None = None,
 ) -> complex:
 
     """AP→robot scalar LoS channel with optional NLoS blocking.
@@ -121,18 +142,26 @@ def direct_ap_robot_channel(
     lambda_ :
         Wavelength in meters.
     block_direct_link :
-        If ``None``, uses ``config.BLOCK_DIRECT_LINK``.
-        ``True`` → multiply by ``DIRECT_PATH_ATTENUATION_BLOCKED`` (very weak).
-        ``False`` → open LoS (``α = DIRECT_PATH_ATTENUATION_OPEN``, default 1).
+        Legacy fallback only when ``obstacles is None``.
+    obstacles :
+        Optional box obstacles. When given, LoS/NLoS is decided geometrically
+        and ``block_direct_link`` is ignored.
+    nlos_attenuation :
+        Override for the blocked-link amplitude attenuation.
     """
-    # 步骤1：按开关选取直连衰减系数 α（遮挡 / 开通）
-    if block_direct_link is None:
-        block_direct_link = config.BLOCK_DIRECT_LINK
-    alpha = (
-        config.DIRECT_PATH_ATTENUATION_BLOCKED
-        if block_direct_link
-        else config.DIRECT_PATH_ATTENUATION_OPEN
-    )
+    # 步骤1：优先按几何可见性决定 α；无 obstacles 时回落到旧开关。
+    if obstacles is not None:
+        alpha = link_attenuation(
+            ap_pos, robot_pos, obstacles, alpha=nlos_attenuation
+        )
+    else:
+        if block_direct_link is None:
+            block_direct_link = config.BLOCK_DIRECT_LINK
+        alpha = (
+            config.DIRECT_PATH_ATTENUATION_BLOCKED
+            if block_direct_link
+            else config.DIRECT_PATH_ATTENUATION_OPEN
+        )
     ap = np.asarray(ap_pos, dtype=float).reshape(3)
     robot = np.asarray(robot_pos, dtype=float).reshape(3)
     # 步骤2：几何距离 + 自由空间增益，再乘 α
@@ -147,6 +176,9 @@ def cascaded_channel(
     ris_pos: np.ndarray,
     robot_pos: np.ndarray,
     lambda_: float,
+    *,
+    obstacles=None,
+    nlos_attenuation: float | None = None,
 ) -> CascadedChannel:
 
     """Build AP→RIS→Robot cascaded LoS channels.
@@ -155,6 +187,7 @@ def cascaded_channel(
     要点：h_eff = h_ar ⊙ h_ru，供后续 φᴴ h_eff 相干增益使用。
     注意：robot_pos 是“这组信道对应的几何位姿”；上层应用 p_plan 配相、
     用 p_true 评估时，必须分别调用本函数，不可混用同一份 h_eff。
+    obstacles 非空时：AP→RIS 与 RIS→Robot 分别做可见性门控，遮挡段乘 α。
 
     Returns
     -------
@@ -172,6 +205,20 @@ def cascaded_channel(
     h_ar = los_steering_vector(ap_pos, ris, lambda_)
     # 步骤2：机器人 → 各 RIS 阵元 → h_ru（互易自由空间，与 RIS→机器人等价）
     h_ru = los_steering_vector(robot_pos, ris, lambda_)
+
+    # 步骤2.5：几何可见性门控。AP→RIS 与 RIS→Robot 分别判定，
+    # 只乘幅度（正实数），不改变 los_steering_vector 给出的相位。
+    if obstacles is not None:
+        ris_center = np.mean(ris, axis=0)
+        alpha_ar = link_attenuation(
+            ap_pos, ris_center, obstacles, alpha=nlos_attenuation
+        )
+        alpha_ru = link_attenuation(
+            robot_pos, ris_center, obstacles, alpha=nlos_attenuation
+        )
+        h_ar = h_ar * alpha_ar
+        h_ru = h_ru * alpha_ru
+
     # 步骤3：逐元级联 h_eff = h_ar ⊙ h_ru（供 φᴴ h_eff）
     h_eff = h_ar * h_ru
 

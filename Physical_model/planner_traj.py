@@ -64,8 +64,10 @@ def generate_planner_trajectory(
         raise ValueError("T must be >= 1")
 
     src = (config.TRAJ_SOURCE if source is None else source).strip().lower()
+    # 如果为arc就是默认生成一条圆弧（这是出版测试时候用的）
     if src == "arc":
         return _generate_arc_trajectory(T)
+    #如果是grid_planner就是用A*生成的一条路径
     if src == "grid_planner":
         from Physical_model.motion_planner import plan_robot_trajectory
 

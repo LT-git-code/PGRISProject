@@ -65,15 +65,36 @@ def segment_hits_obstacle(
     inflate: float = 0.0,
     n_samples: int = 32,
 ) -> bool:
-    """Approximate segment–box intersection via dense sampling (2D).
+    """Exact segment–AABB intersection in 2D (slab / Liang–Barsky).
 
-    中文简释：用线段采样粗判是否穿过障碍（后续 NLoS 直连也可用）。
+    中文简释：用参数化 slab 裁剪精确判断线段是否穿过任一障碍盒，
+    替代旧的等间隔采样，避免细缝/薄墙被漏检。``n_samples`` 仅为兼容保留。
     """
-    x0, y0 = float(p0[0]), float(p0[1])
-    x1, y1 = float(p1[0]), float(p1[1])
-    for t in np.linspace(0.0, 1.0, int(n_samples)):
-        x = x0 + t * (x1 - x0)
-        y = y0 + t * (y1 - y0)
-        if point_in_obstacles((x, y), obstacles, inflate=inflate):
+    a = np.asarray(p0, dtype=float).reshape(-1)[:2]
+    b = np.asarray(p1, dtype=float).reshape(-1)[:2]
+    d = b - a
+    pad = float(inflate)
+
+    for ob in obstacles:
+        t0, t1 = 0.0, 1.0
+        hit = True
+        for axis, (lo, hi) in enumerate(
+            ((ob.xmin - pad, ob.xmax + pad), (ob.ymin - pad, ob.ymax + pad))
+        ):
+            if abs(d[axis]) < 1e-12:
+                if a[axis] < lo or a[axis] > hi:
+                    hit = False
+                    break
+                continue
+            ta = (lo - a[axis]) / d[axis]
+            tb = (hi - a[axis]) / d[axis]
+            if ta > tb:
+                ta, tb = tb, ta
+            t0 = max(t0, ta)
+            t1 = min(t1, tb)
+            if t0 > t1:
+                hit = False
+                break
+        if hit:
             return True
     return False

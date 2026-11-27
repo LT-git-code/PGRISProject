@@ -29,11 +29,15 @@ RIS_NUM_Z: int = 8
 RIS_ELEMENT_SPACING_M: float = WAVELENGTH_M / 2.0
 
 # --- Geometry (meters, world frame) ---
-POS_AP_M: tuple[float, float, float] = (0.0, 0.0, 10.0)
-POS_RIS_CENTER_M: tuple[float, float, float] = (50.0, 0.0, 13.5)
+POS_AP_M: tuple[float, float, float] = (0.0, 25.0, 6.0)
+POS_RIS_CENTER_M: tuple[float, float, float] = (50.0, 50.0, 6)
 
-# AP→robot direct path (Friis × α). α depends on BLOCK_DIRECT_LINK.
-BLOCK_DIRECT_LINK: bool = True  # True → NLoS/blocked (very weak direct)
+# NLoS attenuation applied to channel AMPLITUDE when a link is blocked.
+# (SNR uses |h|^2, so one blocked hop costs about 60 dB.)
+NLOS_ATTENUATION: float = 1.0e-3
+# Deprecated: direct-link blocking is now decided geometrically by
+# segment_hits_obstacle(); kept only for backward-compatible callers.
+BLOCK_DIRECT_LINK: bool = False
 DIRECT_PATH_ATTENUATION_BLOCKED: float = 1.0e-3
 DIRECT_PATH_ATTENUATION_OPEN: float = 1.0
 
@@ -59,26 +63,30 @@ TRAJ_THETA_END_RAD: float = 1.0
 GRID_X_MIN_M: float = 0.0
 GRID_X_MAX_M: float = 100.0
 GRID_Y_MIN_M: float = -5.0
-GRID_Y_MAX_M: float = 45.0
+GRID_Y_MAX_M: float = 60.0
 GRID_RESOLUTION_M: float = 0.5
 #障碍物膨胀大小
 PLANNER_ROBOT_RADIUS_M: float = 0.8
 #栅格坐标下的起点和终点
-PLAN_START_XY_M: tuple[float, float] = (15.0, 34.0)
-PLAN_GOAL_XY_M: tuple[float, float] = (85.0, 34.0)
+PLAN_START_XY_M: tuple[float, float] = (30.0, 0.0)
+PLAN_GOAL_XY_M: tuple[float, float] = (58.0, 35.0)
+# Two-stage A*: start → point 0.5 m in front of RIS (toward start) → goal.
+PLAN_VIA_RIS: bool = True
+PLAN_VIA_RIS_OFFSET_M: float = 0.5
 # Axis-aligned boxes: (xmin, xmax, ymin, ymax) in meters.
-# Wall A: between AP and workspace (NLoS-ready for direct AP→robot).
-# Wall B: blocks the straight high-y corridor so A* detours toward the RIS.
+# Walls A+C block the AP→robot direct link over most of the trajectory;
+# neither blocks AP→RIS or RIS→robot. Wall B blocks start→goal so A* detours.
 OBSTACLE_BOXES_M: tuple[tuple[float, float, float, float], ...] = (
-    (20.0, 28.0, -5.0, 22.0),
-    (45.0, 55.0, 26.0, 42.0),
+    (10.0, 28.0, 5.0, 25.0),   # 墙A(低)：挡轨迹前段 AP→Robot 直连
+    (20.0, 30.0, 28.0, 34.9),  # 墙C(高)：挡中后段直连；上沿低于 AP→RIS 视线(y>=35)
+    (40.0, 52.0, 5.0, 18.0),   # 墙B：挡 start→goal 直线，逼 A* 向 RIS 侧绕行
 )
-# Reserved for later spatial NLoS on the direct link (unused by planner).
-NLOS_USE_SPATIAL_VISIBILITY: bool = False
+# Effective switch: channel layer now uses these boxes for LoS/NLoS gating.
+NLOS_USE_SPATIAL_VISIBILITY: bool = True
 
 # Legacy aliases
-ROBOT_X_START_M: float = 10.0
-ROBOT_X_END_M: float = 90.0
+ROBOT_X_START_M: float = 0.0
+ROBOT_X_END_M: float = 100.0
 ROBOT_Y_M: float = 30.0
 
 # --- Simulation / plotting (phase-1 MVP legacy) ---

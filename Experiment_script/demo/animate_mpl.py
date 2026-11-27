@@ -158,6 +158,34 @@ def build_animation(
 
     _draw_obstacle_walls(ax3d, obstacles)
 
+    # 画出 A* 使用的膨胀安全边界，便于肉眼确认轨迹没有进入墙体的 0.8 m 膨胀带。
+    inflate = float(config.PLANNER_ROBOT_RADIUS_M)
+    for i, ob in enumerate(obstacles):
+        x0, x1 = float(ob.xmin) - inflate, float(ob.xmax) + inflate
+        y0, y1 = float(ob.ymin) - inflate, float(ob.ymax) + inflate
+        zc = 0.02
+        ax3d.plot(
+            [x0, x1, x1, x0, x0],
+            [y0, y0, y1, y1, y0],
+            [zc] * 5,
+            c="darkorange",
+            ls="--",
+            lw=1.0,
+            alpha=0.7,
+            label="clearance" if i == 0 else None,
+        )
+
+    ax3d.plot(
+        p_plan[:, 0],
+        p_plan[:, 1],
+        p_plan[:, 2],
+        c="darkorange",
+        ls="--",
+        lw=1.2,
+        alpha=0.85,
+        label="p_plan path",
+    )
+
     ax3d.scatter(
         elems[:, 0], elems[:, 1], elems[:, 2], c="steelblue", s=6, depthshade=False
     )
@@ -182,7 +210,7 @@ def build_animation(
     ax3d.set_zlabel("z [m]")
     ax3d.set_title("Scene (walls + illustrative beam)")
 
-    (traj_line,) = ax3d.plot([], [], [], c="0.5", lw=1.5, label="traj")
+    (traj_line,) = ax3d.plot([], [], [], c="0.5", lw=1.5, label="p_true traj")
     (true_pt,) = ax3d.plot(
         [],
         [],
@@ -201,7 +229,7 @@ def build_animation(
         marker="o",
         markersize=8,
         c="darkorange",
-        label="p_plan",
+        label="p_plan (now)",
     )
     beam_holder: list[Any] = [None]
     ax3d.legend(loc="upper left", fontsize=7)

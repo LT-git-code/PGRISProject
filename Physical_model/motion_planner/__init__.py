@@ -1,6 +1,6 @@
 """Lightweight 2D grid motion planner → (T, 3) robot trajectories.
 
-中文职责：障碍物 → 占用栅格 → A* → 等弧长采样，输出 p_plan 形状 (T,3)。
+中文职责：障碍物 → 占用栅格 → 两段 A*(经 RIS 前方) → 等弧长采样，输出 p_plan (T,3)。
 """
 
 from __future__ import annotations
@@ -51,8 +51,23 @@ def plan_robot_trajectory(T: int | None = None) -> np.ndarray:
     if point_in_obstacles(goal, obstacles, inflate=inflate):
         raise ValueError(f"PLAN_GOAL_XY_M is inside an obstacle: {goal}")
 
+    #两段 A*：start → RIS 前方 0.5 m → goal，让轨迹主动靠近 RIS 并绕开障碍。
+    if bool(config.PLAN_VIA_RIS):
+        ris_xy = np.asarray(config.POS_RIS_CENTER_M[:2], dtype=float)
+        to_ris = ris_xy - start
+        dist = float(np.linalg.norm(to_ris))
+        if dist <= 1e-9:
+            via = ris_xy.copy()
+        else:
+            via = ris_xy - float(config.PLAN_VIA_RIS_OFFSET_M) * to_ris / dist
+        if point_in_obstacles(via, obstacles, inflate=inflate):
+            raise ValueError(f"RIS via point is inside an obstacle: {via}")
+        wp1 = plan_path_astar(grid, start, via, spec)
+        wp2 = plan_path_astar(grid, via, goal, spec)
+        waypoints = wp1[:-1] + wp2
+    else:
+        waypoints = plan_path_astar(grid, start, goal, spec)
 
-    waypoints = plan_path_astar(grid, start, goal, spec)
     waypoints = simplify_waypoints(waypoints, min_step_m=0.5 * spec.resolution)
     return resample_polyline(waypoints, T, z=float(config.ROBOT_Z_M))
 
